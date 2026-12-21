@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitor ECG — PDS</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg-main: #070b10;
+      --bg-panel: #0e141c;
+      --bg-card: #111822;
+      --border: #1e293b;
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent-blue: #2563eb;
+      --accent-red: #f87171;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 18px 24px;
+      background-color: var(--bg-main);
+      color: var(--text-main);
+      font-family: "Segoe UI", Roboto, Arial, sans-serif;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 1.35rem;
+      font-weight: 700;
+    }
+
+    .heart-icon {
+      color: var(--accent-red);
+      font-size: 1.25rem;
+      transition: transform 0.12s ease;
+      display: inline-block;
+    }
+
+    .heart-pulse {
+      transform: scale(1.3);
+    }
+
+    .status-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .status-pill {
+      background: rgba(127, 29, 29, 0.35);
+      color: #fca5a5;
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+
+    .status-pill.connected {
+      background: rgba(20, 83, 45, 0.4);
+      color: #86efac;
+      border-color: rgba(74, 222, 128, 0.4);
+    }
+
+    .btn {
+      background: var(--bg-card);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      padding: 7px 14px;
+      border-radius: 7px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn:hover {
+      border-color: #334155;
+      background: #17202e;
+    }
+
+    .btn-primary {
+      background: var(--accent-blue);
+      border-color: #3b82f6;
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background: #1d4ed8;
+    }
+
+    .btn.active-rec {
+      background: rgba(185, 28, 28, 0.35);
+      border-color: #f87171;
+      color: #fecaca;
+    }
+
+    .btn.active-sound {
+      border-color: #4ade80;
+      color: #86efac;
+      background: rgba(20, 83, 45, 0.28);
+    }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+
+    .metric-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 18px;
+    }
+
+    .metric-title {
+      font-size: 0.84rem;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .metric-value {
+      font-size: 1.55rem;
+      font-weight: 700;
+      color: var(--accent-red);
+    }
+
+    .metric-value.neutral {
+      color: var(--text-main);
+    }
+
+    .metric-unit {
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-left: 4px;
+    }
+
+    .stack-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .scope-panel {
+      background: #050a07;
+      border: 1px solid #13281b;
+      border-radius: 10px;
+      padding: 8px 12px 10px;
+      height: 280px;
+      position: relative;
+    }
+
+    .panel-title {
+      font-size: 0.78rem;
+      font-weight: 600;
+      margin-bottom: 4px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .panel-title.raw { color: #7dd3fc; }
+    .panel-title.filt { color: #86efac; }
+
+    .panel-canvas-wrap {
+      height: calc(100% - 22px);
+      position: relative;
+    }
+
+    .fft-panel {
+      background: #050a07;
+      border: 1px solid #13281b;
+      border-radius: 10px;
+      padding: 10px 12px;
+      height: 210px;
+      position: relative;
+      margin-bottom: 10px;
+    }
+
+    .fft-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.82rem;
+      color: #86efac;
+      margin-bottom: 4px;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .fft-canvas-wrap {
+      height: calc(100% - 24px);
+      position: relative;
+    }
+
+    .scroll-bar {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .scroll-bar input[type="range"] {
+      flex: 1;
+      accent-color: #4ade80;
+      cursor: pointer;
+    }
+
+    .controls-bar {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 0.86rem;
+    }
+
+    .control-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--text-muted);
+    }
+
+    select, input[type="number"] {
+      background: var(--bg-card);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 0.85rem;
+    }
+
+    input[type="number"] {
+      width: 92px;
+    }
+
+    @media (max-width: 768px) {
+      .metrics-grid {
+        grid-template-columns: 1fr;
+      }
+      .scope-panel {
+        height: 230px;
+      }
+      .fft-panel {
+        height: 190px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <span class="heart-icon" id="heartIcon">&#10084;</span>
+      <span>Monitor ECG</span>
+    </div>
+    <div class="status-group">
+      <span class="status-pill" id="statusPill">Desconectado</span>
+      <button class="btn btn-primary" id="connectBtn" onclick="forceRefresh()">
+        <span>&#128268;</span>
+        <span>Conectar NUCLEO</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="metrics-grid">
+    <div class="metric-card">
+      <div class="metric-title">Frecuencia cardíaca</div>
+      <div class="metric-value" id="bpmVal">--<span class="metric-unit">BPM</span></div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-title">Intervalo RR</div>
+      <div class="metric-value neutral" id="rrVal">--<span class="metric-unit">ms</span></div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-title">Muestreo real</div>
+      <div class="metric-value neutral" id="fsVal">0<span class="metric-unit">Hz</span></div>
+    </div>
+  </div>
+
+  <div class="stack-grid">
+    <div class="scope-panel" id="rawPanel">
+      <div class="panel-title raw">
+        <span>Señal original / cruda (V_mV)</span>
+        <span id="rawRangeLabel">Auto</span>
+      </div>
+      <div class="panel-canvas-wrap">
+        <canvas id="rawCanvas"></canvas>
+      </div>
+    </div>
+
+    <div class="scope-panel" id="filtPanel">
+      <div class="panel-title filt">
+        <span>Señal filtrada IIR (Filt_cMV / 100)</span>
+        <span id="filtRangeLabel">Auto</span>
+      </div>
+      <div class="panel-canvas-wrap">
+        <canvas id="filtCanvas"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="fft-panel" id="fftPanel">
+    <div class="fft-header">
+      <span>Espectro FFT (Hann, 256 pts, 0–125 Hz)</span>
+      <span id="fftDomLabel">Pico dominante: -- Hz</span>
+    </div>
+    <div class="fft-canvas-wrap">
+      <canvas id="fftCanvas"></canvas>
+    </div>
+  </div>
+
+  <div class="scroll-bar">
+    <span>Desplazamiento</span>
+    <input type="range" id="scrollSlider" min="0" max="100" value="100" />
+    <span id="scrollLabel">En vivo</span>
+  </div>
+
+  <div class="controls-bar">
+    <div class="control-item">
+      <span>Vista</span>
+      <select id="sourceSelect">
+        <option value="both" selected>Dos paneles (Cruda + Filtrada)</option>
+        <option value="filt">Solo Filtrada</option>
+        <option value="raw">Solo Cruda</option>
+      </select>
+    </div>
+
+    <div class="control-item">
+      <span>FFT</span>
+      <select id="fftSourceSelect">
+        <option value="filt" selected>Filtrada</option>
+        <option value="raw">Cruda</option>
+        <option value="off">Ocultar</option>
+      </select>
+    </div>
+
+    <div class="control-item">
+      <span>Ventana</span>
+      <select id="windowSelect">
+        <option value="1">1 s</option>
+        <option value="2">2 s</option>
+        <option value="4" selected>4 s</option>
+        <option value="6">6 s</option>
+        <option value="10">10 s</option>
+      </select>
+    </div>
+
+    <div class="control-item">
+      <span>Amplitud filtrada</span>
+      <select id="ampSelect">
+        <option value="auto" selected>Auto</option>
+        <option value="custom">Personalizada</option>
+        <option value="2">2</option>
+        <option value="5">5</option>
+        <option value="15">15</option>
+        <option value="30">30</option>
+      </select>
+      <input
+        type="number"
+        id="customAmpInput"
+        min="0.1"
+        max="100000"
+        step="any"
+        value="3"
+        placeholder="Ej. 3"
+        style="display:none;"
+      />
+    </div>
+
+    <button class="btn" id="pauseBtn" onclick="togglePause()">
+      <span id="pauseIcon">&#10074;&#10074;</span>
+      <span id="pauseText">Pausar</span>
+    </button>
+
+    <button class="btn" id="recordBtn" onclick="toggleRecord()">
+      <span style="color:#ef4444;">&#9679;</span>
+      <span id="recordText">Grabar CSV</span>
+    </button>
+
+    <button class="btn" id="soundBtn" onclick="toggleSound()">
+      <span id="soundIcon">&#128263;</span>
+      <span id="soundText">Sonido latido: OFF</span>
+    </button>
+  </div>
+
+  <script>
+    let isPaused = false;
+    let isRecording = false;
+    let soundEnabled = false;
+    let isDraggingSlider = false;
+    let lastBeatSeq = 0;
+    let audioCtx = null;
+    let smoothFiltBound = 3;
+    let smoothRawMin = 0;
+    let smoothRawMax = 3300;
+    let rawBoundsReady = false;
+    let latestFiltPool = [];
+    let latestRawPool = [];
+    let latestFs = 250;
+
+    const scrollSlider = document.getElementById("scrollSlider");
+    const scrollLabel = document.getElementById("scrollLabel");
+    const ampSelect = document.getElementById("ampSelect");
+    const customAmpInput = document.getElementById("customAmpInput");
+    const sourceSelect = document.getElementById("sourceSelect");
+    const fftSourceSelect = document.getElementById("fftSourceSelect");
+    const rawPanel = document.getElementById("rawPanel");
+    const filtPanel = document.getElementById("filtPanel");
+    const fftPanel = document.getElementById("fftPanel");
+
+    function updateScrollLabel() {
+      const val = Number(scrollSlider.value);
+      scrollLabel.textContent = val >= 99 ? "En vivo" : `${val}%`;
+    }
+
+    scrollSlider.addEventListener("pointerdown", () => { isDraggingSlider = true; });
+    scrollSlider.addEventListener("pointerup", () => {
+      isDraggingSlider = false;
+      renderSlice();
+    });
+    scrollSlider.addEventListener("input", () => {
+      updateScrollLabel();
+      renderSlice();
+    });
+
+    function makeEcgChart(canvasId, colorHex, tickColor, isFiltered) {
+      const c = document.getElementById(canvasId).getContext("2d");
+      return new Chart(c, {
+        type: "line",
+        data: {
+          labels: [],
+          datasets: [{
+            data: [],
+            borderColor: colorHex,
+            borderWidth: 1.8,
+            pointRadius: 0,
+            tension: 0.08
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: {
+              display: false,
+              grid: { color: "rgba(34, 197, 94, 0.12)" }
+            },
+            y: {
+              ticks: {
+                color: tickColor,
+                maxTicksLimit: 6,
+                callback: (v) => {
+                  const n = Number(v);
+                  if (!isFiltered) return n.toFixed(0);
+                  return Math.abs(n) < 10 ? n.toFixed(1) : n.toFixed(0);
+                }
+              },
+              grid: { color: "rgba(34, 197, 94, 0.16)" }
+            }
+          }
+        }
+      });
+    }
+
+    const rawChart = makeEcgChart("rawCanvas", "#38bdf8", "#7dd3fc", false);
+    const filtChart = makeEcgChart("filtCanvas", "#4ade80", "#86efac", true);
+
+    const fftCtx = document.getElementById("fftCanvas").getContext("2d");
+    const fftChart = new Chart(fftCtx, {
+      type: "bar",
+      data: {
+        datasets: [{
+          label: "Magnitud",
+          data: [],
+          backgroundColor: "rgba(74, 222, 128, 0.72)",
+          borderWidth: 0,
+          barPercentage: 1.0,
+          categoryPercentage: 1.0
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        parsing: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: {
+            type: "linear",
+            min: 0,
+            max: 125,
+            afterBuildTicks: (axis) => {
+              axis.ticks = [0, 25, 50, 75, 100, 125].map((v) => ({ value: v }));
+            },
+            ticks: {
+              color: "#94a3b8",
+              textAlign: "center",
+              maxRotation: 0,
+              minRotation: 0,
+              callback: (v) => `${v} Hz`
+            },
+            grid: { color: "rgba(34, 197, 94, 0.10)" }
+          },
+          y: {
+            min: 0,
+            ticks: { color: "#4ade80", maxTicksLimit: 5 },
+            grid: { color: "rgba(34, 197, 94, 0.14)" }
+          }
+        }
+      }
+    });
+
+    function maxAbsOf(arr) {
+      let m = 0.05;
+      for (let i = 0; i < arr.length; i++) {
+        const v = Math.abs(Number(arr[i]) || 0);
+        if (v > m) m = v;
+      }
+      return m;
+    }
+
+    function updatePanelVisibility() {
+      const mode = sourceSelect.value;
+      rawPanel.style.display = mode === "filt" ? "none" : "block";
+      filtPanel.style.display = mode === "raw" ? "none" : "block";
+      customAmpInput.style.display = ampSelect.value === "custom" ? "inline-block" : "none";
+    }
+
+    ampSelect.addEventListener("change", () => {
+      updatePanelVisibility();
+      renderSlice();
+    });
+    customAmpInput.addEventListener("input", () => {
+      if (ampSelect.value === "custom") renderSlice();
+    });
+    sourceSelect.addEventListener("change", () => {
+      updatePanelVisibility();
+      renderSlice();
+    });
+    fftSourceSelect.addEventListener("change", () => {
+      fftPanel.style.display = fftSourceSelect.value === "off" ? "none" : "block";
+      pollData();
+    });
+
+    function renderSlice() {
+      const basePool = latestFiltPool.length ? latestFiltPool : latestRawPool;
+      if (!basePool.length) return;
+
+      const winSec = Number(document.getElementById("windowSelect").value) || 4;
+      const visibleLen = Math.max(15, Math.min(basePool.length, Math.round(winSec * latestFs)));
+
+      const ratio = Number(scrollSlider.value) / 100;
+      const maxStart = Math.max(0, basePool.length - visibleLen);
+      const startIdx = Math.round(ratio * maxStart);
+
+      const rawSlice = latestRawPool.slice(startIdx, startIdx + visibleLen);
+      const filtSlice = latestFiltPool.slice(startIdx, startIdx + visibleLen);
+
+      if (rawSlice.length) {
+        let minR = Infinity;
+        let maxR = -Infinity;
+        for (let i = 0; i < rawSlice.length; i++) {
+          const v = Number(rawSlice[i]) || 0;
+          if (v < minR) minR = v;
+          if (v > maxR) maxR = v;
+        }
+        const span = Math.max(120, maxR - minR);
+        const pad = span * 0.15;
+        const targetMin = Math.floor(minR - pad);
+        const targetMax = Math.ceil(maxR + pad);
+
+        if (!rawBoundsReady) {
+          smoothRawMin = targetMin;
+          smoothRawMax = targetMax;
+          rawBoundsReady = true;
+        } else {
+          smoothRawMin = Math.round(smoothRawMin * 0.8 + targetMin * 0.2);
+          smoothRawMax = Math.round(smoothRawMax * 0.8 + targetMax * 0.2);
+        }
+
+        rawChart.options.scales.y.min = smoothRawMin;
+        rawChart.options.scales.y.max = smoothRawMax;
+        if (rawChart.data.labels.length !== rawSlice.length) {
+          rawChart.data.labels = new Array(rawSlice.length).fill("");
+        }
+        rawChart.data.datasets[0].data = rawSlice;
+        rawChart.update("none");
+        document.getElementById("rawRangeLabel").textContent = `${smoothRawMin}..${smoothRawMax}`;
+      }
+
+      if (filtSlice.length) {
+        const mode = ampSelect.value;
+        let bFilt;
+        if (mode === "auto") {
+          const peak = maxAbsOf(filtSlice);
+          const target = Math.max(1.2, Math.ceil(peak * 1.3 * 10) / 10);
+          smoothFiltBound = Math.round((smoothFiltBound * 0.8 + target * 0.2) * 100) / 100;
+          bFilt = smoothFiltBound;
+        } else if (mode === "custom") {
+          const val = Number(customAmpInput.value);
+          bFilt = Number.isFinite(val) && val > 0 ? val : 3;
+        } else {
+          bFilt = Number(mode);
+        }
+        filtChart.options.scales.y.min = -bFilt;
+        filtChart.options.scales.y.max = bFilt;
+        if (filtChart.data.labels.length !== filtSlice.length) {
+          filtChart.data.labels = new Array(filtSlice.length).fill("");
+        }
+        filtChart.data.datasets[0].data = filtSlice;
+        filtChart.update("none");
+        document.getElementById("filtRangeLabel").textContent = `±${bFilt}`;
+      }
+    }
+
+    function renderFft(fft) {
+      if (fftSourceSelect.value === "off") return;
+      const domEl = document.getElementById("fftDomLabel");
+      if (!fft || !Array.isArray(fft.mag) || fft.mag.length === 0) {
+        domEl.textContent = "Pico dominante: -- Hz";
+        return;
+      }
+
+      const freqs = fft.freqs_hz || [];
+      const mags = fft.mag;
+      const points = [];
+      for (let i = 1; i < mags.length; i++) {
+        const f = Number(freqs[i]);
+        if (Number.isFinite(f) && f <= 125) {
+          points.push({ x: f, y: Number(mags[i]) || 0 });
+        }
+      }
+
+      const maxFreq = freqs.length ? Math.max(125, Math.ceil(Number(freqs[freqs.length - 1]))) : 125;
+      fftChart.options.scales.x.max = Math.min(maxFreq, 125);
+      fftChart.data.datasets[0].data = points;
+      fftChart.update("none");
+
+      const domHz = Number(fft.dominant_hz || 0);
+      domEl.textContent = `Pico dominante: ${domHz > 0 ? domHz.toFixed(1) : "--"} Hz`;
+    }
+
+    async function ensureAudioReady() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContextClass();
+      }
+      if (audioCtx.state === "suspended") await audioCtx.resume();
+      return audioCtx;
+    }
+
+    function triggerSinglePulse(ctxRef, startTime, freqStart, freqEnd, duration, peakGain) {
+      const osc = ctxRef.createOscillator();
+      const gain = ctxRef.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freqStart, startTime);
+      osc.frequency.exponentialRampToValueAtTime(freqEnd, startTime + duration);
+
+      gain.gain.setValueAtTime(0.0001, startTime);
+      gain.gain.linearRampToValueAtTime(peakGain, startTime + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+      osc.connect(gain);
+      gain.connect(ctxRef.destination);
+      osc.start(startTime);
+      osc.stop(startTime + duration + 0.01);
+    }
+
+    async function playHeartbeatSound(forcePlay = false) {
+      if (!soundEnabled && !forcePlay) return;
+      try {
+        const ctxRef = await ensureAudioReady();
+        const now = ctxRef.currentTime;
+        triggerSinglePulse(ctxRef, now, 150, 75, 0.11, 0.45);
+        triggerSinglePulse(ctxRef, now + 0.16, 190, 95, 0.09, 0.35);
+
+        const heart = document.getElementById("heartIcon");
+        heart.classList.add("heart-pulse");
+        setTimeout(() => heart.classList.remove("heart-pulse"), 160);
+      } catch (e) {}
+    }
+
+    async function toggleSound() {
+      soundEnabled = !soundEnabled;
+      const btn = document.getElementById("soundBtn");
+      const icon = document.getElementById("soundIcon");
+      const text = document.getElementById("soundText");
+
+      if (soundEnabled) {
+        await ensureAudioReady();
+        btn.classList.add("active-sound");
+        icon.innerHTML = "&#128266;";
+        text.textContent = "Sonido latido: ON";
+        await playHeartbeatSound(true);
+      } else {
+        btn.classList.remove("active-sound");
+        icon.innerHTML = "&#128263;";
+        text.textContent = "Sonido latido: OFF";
+      }
+    }
+
+    function togglePause() {
+      isPaused = !isPaused;
+      document.getElementById("pauseIcon").innerHTML = isPaused ? "&#9654;" : "&#10074;&#10074;";
+      document.getElementById("pauseText").textContent = isPaused ? "Reanudar" : "Pausar";
+    }
+
+    async function toggleRecord() {
+      const btn = document.getElementById("recordBtn");
+      const text = document.getElementById("recordText");
+
+      if (!isRecording) {
+        const res = await fetch("/api/record", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "start" })
+        });
+        const data = await res.json();
+        if (data.recording) {
+          isRecording = true;
+          btn.classList.add("active-rec");
+          text.textContent = "Detener y guardar CSV";
+        }
+      } else {
+        const res = await fetch("/api/record", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "stop" })
+        });
+        const data = await res.json();
+        isRecording = false;
+        btn.classList.remove("active-rec");
+        text.textContent = "Grabar CSV";
+
+        if (data.csv) {
+          const blob = new Blob([data.csv], { type: "text/csv;charset=utf-8;" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `ecg_pds_${Date.now()}.csv`;
+          a.click();
+          URL.revokeObjectURL(url);
+        }
+      }
+    }
+
+    async function pollData() {
+      if (isPaused || isDraggingSlider) return;
+
+      try {
+        const fftSrc = fftSourceSelect.value === "off" ? "filt" : fftSourceSelect.value;
+        const src = sourceSelect.value === "both" ? "filt" : sourceSelect.value;
+        const res = await fetch(`/api/data?window=10&source=${src}&fft_source=${fftSrc}`);
+        const d = await res.json();
+
+        const pill = document.getElementById("statusPill");
+        pill.textContent = d.status;
+        pill.classList.toggle("connected", Boolean(d.connected));
+
+        document.getElementById("bpmVal").innerHTML =
+          `${d.bpm > 0 ? Math.round(d.bpm) : "--"}<span class="metric-unit">BPM</span>`;
+
+        document.getElementById("rrVal").innerHTML =
+          `${d.rr_ms !== null ? Math.round(d.rr_ms) : "--"}<span class="metric-unit">ms</span>`;
+
+        latestFs = d.fs_hz > 20 ? d.fs_hz : 250;
+        document.getElementById("fsVal").innerHTML =
+          `${d.fs_hz ? d.fs_hz.toFixed(0) : 0}<span class="metric-unit">Hz</span>`;
+
+        if (d.beat_seq > lastBeatSeq) {
+          if (lastBeatSeq !== 0 && soundEnabled) playHeartbeatSound(false);
+          lastBeatSeq = d.beat_seq;
+        }
+
+        if (Array.isArray(d.filt_signal) && d.filt_signal.length > 0) {
+          latestFiltPool = d.filt_signal;
+        } else if (Array.isArray(d.signal) && d.signal.length > 0) {
+          latestFiltPool = d.signal;
+        }
+        if (Array.isArray(d.raw_signal) && d.raw_signal.length > 0) {
+          latestRawPool = d.raw_signal;
+        }
+
+        renderSlice();
+        renderFft(d.fft);
+      } catch (err) {
+        const pill = document.getElementById("statusPill");
+        pill.textContent = "Desconectado";
+        pill.classList.remove("connected");
+      }
+    }
+
+    async function forceRefresh() {
+      if (soundEnabled) await ensureAudioReady();
+      pollData();
+    }
+
+    updatePanelVisibility();
+    setInterval(pollData, 120);
+    pollData();
+  </script>
+</body>
+</html>
