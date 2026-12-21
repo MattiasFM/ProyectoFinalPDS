@@ -172,4 +172,3 @@ ECG-PDS/
 La estructura de la carpeta PC representa los componentes de la aplicación Flask; los nombres de archivos deben ajustarse a los utilizados en la implementación real.
 
 
-El repositorio contiene los códigos fuente, configuraciones y recursos necesarios para reproducir el proyecto. El informe técnico en PDF se entrega por separado y no forma parte del repositorio de GitHub.
